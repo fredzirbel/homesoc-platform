@@ -94,6 +94,9 @@ All runtime config is environment-driven (see `.env.example`):
 ## Testing
 
 ```bash
+python -m pip install -e ".[dev]"
+python -m ruff check .
+python -m mypy apps libs
 python -m pytest -q
 ```
 
@@ -115,5 +118,4 @@ python -m pytest -q
 ## Notes
 
 - Backend is Elasticsearch via `elasticsearch-py`; Kibana provides the analyst UI.
-  (Earlier revisions targeted OpenSearch; the platform was migrated to ELK.)
 - The API listens on port **8000**.

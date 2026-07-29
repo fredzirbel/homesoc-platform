@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -10,7 +14,6 @@ from libs.connectors.discord import DiscordNotifier
 from libs.connectors.elasticsearch_client import ElasticsearchConnector
 from libs.detection_engine.engine import DetectionEngine
 
-app = FastAPI(title="HomeSOC Platform API", version="0.1.0")
 settings = get_settings()
 elasticsearch = ElasticsearchConnector(
     url=settings.elasticsearch_url,
@@ -22,25 +25,34 @@ detector = DetectionEngine(suppression_seconds=settings.suppression_seconds)
 discord = DiscordNotifier(webhook_url=settings.discord_webhook_url)
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    try:
+        try:
+            await asyncio.to_thread(elasticsearch.ensure_indices)
+        except Exception as exc:  # pragma: no cover
+            raise RuntimeError(f"failed to initialize Elasticsearch indices: {exc}") from exc
+        yield
+    finally:
+        await discord.close()
+        await asyncio.to_thread(elasticsearch.close)
+
+
+app = FastAPI(title="HomeSOC Platform API", version="0.1.0", lifespan=lifespan)
+
+
 class IngestResponse(BaseModel):
     indexed_event_id: str
     alerts_triggered: int
     alert_ids: list[str]
 
 
-@app.on_event("startup")
-async def startup_event() -> None:
-    try:
-        elasticsearch.ensure_indices()
-    except Exception as exc:  # pragma: no cover
-        raise RuntimeError(f"failed to initialize Elasticsearch indices: {exc}") from exc
-
-
 @app.get("/health")
 async def health() -> dict[str, bool | str]:
+    connected = await asyncio.to_thread(elasticsearch.ping)
     return {
         "ok": True,
-        "elasticsearch_connected": elasticsearch.ping(),
+        "elasticsearch_connected": connected,
         "dry_run": settings.dry_run,
     }
 
@@ -63,10 +75,10 @@ async def replay(events: list[IngestRequest]) -> list[IngestResponse]:
 
 
 async def _process_event(event: NormalizedEvent) -> IngestResponse:
-    event_id = elasticsearch.index_event(event.to_index_document())
+    event_id = await asyncio.to_thread(elasticsearch.index_event, event.to_index_document())
     alerts = detector.evaluate(event, dry_run=settings.dry_run)
     for alert in alerts:
-        elasticsearch.index_alert(alert.to_index_document())
+        await asyncio.to_thread(elasticsearch.index_alert, alert.to_index_document())
         await discord.send_alert(alert)
 
     return IngestResponse(

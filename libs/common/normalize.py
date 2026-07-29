@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Iterable
 
 from libs.common.models import NormalizedEvent
 
@@ -13,26 +13,27 @@ SYSLOG_RE = re.compile(
 IP_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
-def _find_ips(text: str) -> list[str]:
-    ips: list[str] = []
-    for candidate in IP_RE.findall(text):
+def _extract_and_redact(text: str) -> tuple[list[str], str]:
+    """Return validated IPs and text with private addresses redacted."""
+    masked_ips: list[str] = []
+
+    def _replacer(match: re.Match[str]) -> str:
+        candidate = match.group(0)
         try:
-            ipaddress.ip_address(candidate)
-            ips.append(candidate)
+            ip = ipaddress.ip_address(candidate)
         except ValueError:
-            continue
-    return ips
+            return candidate
+        masked = "x.x.x.x" if ip.is_private else candidate
+        masked_ips.append(masked)
+        return masked
 
-
-def _mask_private_ip(candidate: str) -> str:
-    ip = ipaddress.ip_address(candidate)
-    if ip.is_private:
-        return "x.x.x.x"
-    return candidate
+    redacted = IP_RE.sub(_replacer, text)
+    return masked_ips, redacted
 
 
 def redact_private_ips(text: str) -> str:
-    return IP_RE.sub(lambda m: _mask_private_ip(m.group(0)), text)
+    _, redacted = _extract_and_redact(text)
+    return redacted
 
 
 def sanitize_hostname(name: str) -> str:
@@ -43,10 +44,9 @@ def sanitize_hostname(name: str) -> str:
 
 def normalize_syslog(source: str, raw_event: str, now: datetime | None = None) -> NormalizedEvent:
     timestamp = now or datetime.now(UTC)
+    source = source.lower()
     original = raw_event.strip()
-    original_ips = _find_ips(original)
-    masked_ips = [_mask_private_ip(ip) for ip in original_ips]
-    cleaned = redact_private_ips(original)
+    masked_ips, cleaned = _extract_and_redact(original)
     match = SYSLOG_RE.match(cleaned)
 
     if not match:
@@ -65,7 +65,7 @@ def normalize_syslog(source: str, raw_event: str, now: datetime | None = None) -
     message = data["msg"].strip()
     return NormalizedEvent(
         timestamp=timestamp,
-        source=source.lower(),
+        source=source,
         host_name=sanitize_hostname(data["host"]),
         app_name=data["app"].strip().lower(),
         message=message,
@@ -79,33 +79,34 @@ def normalize_syslog(source: str, raw_event: str, now: datetime | None = None) -
     )
 
 
-def _contains_any(text: str, tokens: Iterable[str]) -> bool:
-    lowered = text.lower()
+def _contains_any(lowered: str, tokens: Iterable[str]) -> bool:
     return any(token in lowered for token in tokens)
 
 
 def _infer_category(source: str, message: str) -> str:
     lowered = f"{source} {message}".lower()
-    if _contains_any(lowered, ["login", "auth", "pam", "sudo"]):
+    if _contains_any(lowered, ("login", "auth", "pam", "sudo")):
         return "authentication"
-    if _contains_any(lowered, ["dns", "firewall", "blocked", "suricata"]):
+    if _contains_any(lowered, ("dns", "firewall", "blocked", "suricata")):
         return "network"
     return "host"
 
 
 def _infer_action(message: str) -> str:
-    if _contains_any(message, ["fail", "denied", "blocked"]):
+    lowered = message.lower()
+    if _contains_any(lowered, ("fail", "denied", "blocked")):
         return "deny"
-    if _contains_any(message, ["allow", "accepted", "success"]):
+    if _contains_any(lowered, ("allow", "accepted", "success")):
         return "allow"
     return "observe"
 
 
 def _infer_log_level(message: str) -> str:
-    if _contains_any(message, ["critical", "panic", "fatal"]):
+    lowered = message.lower()
+    if _contains_any(lowered, ("critical", "panic", "fatal")):
         return "critical"
-    if _contains_any(message, ["error", "failed", "denied"]):
+    if _contains_any(lowered, ("error", "failed", "denied")):
         return "error"
-    if _contains_any(message, ["warn"]):
+    if _contains_any(lowered, ("warn",)):
         return "warning"
     return "info"

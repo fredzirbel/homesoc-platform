@@ -3,20 +3,23 @@ import httpx
 from libs.common.models import Alert
 
 
+def _truncate(text: str, max_length: int) -> str:
+    if len(text) > max_length:
+        return f"{text[: max_length - 3]}..."
+    return text
+
+
 class DiscordNotifier:
     def __init__(self, webhook_url: str) -> None:
         self.webhook_url = webhook_url.strip()
+        self._client = httpx.AsyncClient(timeout=10.0)
 
     async def send_alert(self, alert: Alert) -> bool:
         if not self.webhook_url:
             return False
 
-        evidence = alert.evidence.strip().replace("```", "'''")
-        if len(evidence) > 350:
-            evidence = f"{evidence[:347]}..."
-        recommendation = alert.recommendation.strip()
-        if len(recommendation) > 400:
-            recommendation = f"{recommendation[:397]}..."
+        evidence = _truncate(alert.evidence.strip().replace("```", "'''"), 350)
+        recommendation = _truncate(alert.recommendation.strip(), 400)
         mode = "DRY-RUN" if alert.dry_run else "LIVE"
 
         payload = {
@@ -32,6 +35,8 @@ class DiscordNotifier:
                 f"**Recommendation:** {recommendation}"
             )
         }
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(self.webhook_url, json=payload)
-            return response.status_code < 300
+        response = await self._client.post(self.webhook_url, json=payload)
+        return response.status_code < 300
+
+    async def close(self) -> None:
+        await self._client.aclose()
