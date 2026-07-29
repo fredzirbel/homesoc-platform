@@ -6,19 +6,24 @@
 ![Docker](https://img.shields.io/badge/runtime-Docker-2496ED?logo=docker&logoColor=white)
 ![Elastic](https://img.shields.io/badge/backend-Elasticsearch-005571?logo=elasticsearch&logoColor=white)
 ![Status](https://img.shields.io/badge/status-active-success)
+[![CI](https://github.com/fredzirbel/homesoc-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/fredzirbel/homesoc-platform/actions/workflows/ci.yml)
 
-HomeSOC ingests live logs from OPNsense and Proxmox into **Elasticsearch**, normalizes
-events, evaluates ATT&CK-mapped detections, and publishes analyst-ready Discord alerts.
-It runs in a dedicated Proxmox LXC on a full **ELK stack** (Elasticsearch, Logstash,
-Kibana) and is built to demonstrate a real detection-engineering workflow end to end.
+HomeSOC is an ELK-native security telemetry and detection platform for a live homelab.
+Logstash receives raw OPNsense and Proxmox telemetry for Elasticsearch and Kibana, while
+the FastAPI ingestion path normalizes events, evaluates ATT&CK-mapped detections, stores
+alerts in Elasticsearch, and publishes analyst-ready Discord notifications.
+
+The complete stack runs in a dedicated Proxmox LXC using Elasticsearch, Logstash,
+Kibana, and the HomeSOC API.
 
 ## What It Does
 
-- Ingests syslog telemetry from OPNsense and Proxmox (real homelab traffic)
-- Normalizes events into ECS-like fields with private-IP masking
-- Stores events and alerts in Elasticsearch (`homesoc-events-*`, `homesoc-alerts-*`)
-- Runs detection rules with suppression logic (`HS-001` to `HS-004`)
-- Sends formatted Discord alerts to `#HomeSOC`
+- Receives OPNsense and Proxmox syslog/EVE JSON through Logstash on port `5140`
+- Stores collector telemetry in daily Elasticsearch indices (`proxmox-*`, `suricata-*`)
+- Normalizes API-ingested events into ECS-like fields with private-IP masking
+- Stores normalized events and alerts in `homesoc-events-*` and `homesoc-alerts-*`
+- Runs ATT&CK-mapped detection rules with suppression logic (`HS-001` to `HS-004`)
+- Sends formatted Discord alerts for API-ingested detections
 - Keeps response mode in `dry-run` for safe tuning
 
 ## Detection Set
@@ -29,12 +34,21 @@ Kibana) and is built to demonstrate a real detection-engineering workflow end to
 - `HS-004` OPNsense Inbound Blocked Traffic (`T1595`), tuned suppression window
 
 ## Architecture
-1. `apps/api` — FastAPI ingest and replay API, runs the detection engine
-2. `libs/common` — config, models, normalization, redaction
+
+```text
+OPNsense / Proxmox ──syslog:5140──> Logstash ──> Elasticsearch ──> Kibana
+
+HTTP clients / replay ──:8000──> FastAPI ──> normalize + detect
+                                      ├──> Elasticsearch events and alerts
+                                      └──> Discord notifications
+```
+
+1. `apps/api` — FastAPI ingestion and replay API
+2. `libs/common` — configuration, models, normalization, and redaction
 3. `libs/detection_engine` — rule matching and suppression controls
-4. `libs/connectors` — Elasticsearch + Discord integrations
-5. `logstash/pipeline` — syslog/EVE-JSON ingest pipeline (port 5140)
-6. `docker-compose.yml` — Elasticsearch, Logstash, Kibana, and the API runtime
+4. `libs/connectors` — Elasticsearch and Discord integrations
+5. `logstash/pipeline` — raw syslog/EVE JSON collection and routing
+6. `docker-compose.yml` — Elasticsearch, Logstash, Kibana, and API runtime
 7. `docs/runbooks` — source onboarding and Proxmox deployment workflows
 
 ## Quick Start
@@ -52,6 +66,8 @@ docker exec -it homesoc-elasticsearch \
   bin/elasticsearch-reset-password -u kibana_system -i
 
 docker compose up -d
+docker compose ps
+curl -s http://localhost:8000/health
 ```
 
 Endpoints:
@@ -100,10 +116,14 @@ python -m mypy apps libs
 python -m pytest -q
 ```
 
+GitHub Actions runs the same quality gates, validates the Compose configuration, and
+builds the API container on every pull request and every push to `main`.
+
 ## Safety
 
 - Private RFC1918 IPs are masked as `x.x.x.x` during normalization
-- `.env` is excluded from git; no secrets are committed
+- `.env` is excluded from Git and the Docker build context
+- The API container runs as a non-root user
 - `DRY_RUN=true` by default for all response recommendations
 
 ## Documentation
