@@ -1,3 +1,5 @@
+<div align="center">
+
 # HomeSOC Platform
 
 **Live homelab telemetry pipeline for detection engineering and SOC automation practice.**
@@ -7,6 +9,10 @@
 ![Elastic](https://img.shields.io/badge/backend-Elasticsearch-005571?logo=elasticsearch&logoColor=white)
 ![Status](https://img.shields.io/badge/status-active-success)
 [![CI](https://github.com/fredzirbel/homesoc-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/fredzirbel/homesoc-platform/actions/workflows/ci.yml)
+
+</div>
+
+---
 
 HomeSOC is an ELK-native security telemetry and detection platform for a live homelab.
 Logstash receives raw OPNsense and Proxmox telemetry for Elasticsearch and Kibana, while
