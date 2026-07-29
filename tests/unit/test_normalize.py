@@ -20,6 +20,7 @@ def test_normalize_syslog_parses_common_fields() -> None:
 
 
 def test_normalize_syslog_fallback() -> None:
-    event = normalize_syslog("docker", "random event without syslog shape")
+    event = normalize_syslog("Docker", "random event without syslog shape")
     assert event.metadata["parser"] == "fallback"
     assert event.host_name == "unknown"
+    assert event.source == "docker"

@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install project
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+      - name: Lint
+        run: python -m ruff check .
+      - name: Type check
+        run: python -m mypy apps libs
+      - name: Test
+        run: python -m pytest -q
+      - name: Validate Compose
+        env:
+          ELASTIC_PASSWORD: ci-only-elastic-password
+          KIBANA_SYSTEM_PASSWORD: ci-only-kibana-password
+          ELASTICSEARCH_PASSWORD: ci-only-elastic-password
+        run: cp .env.example .env && docker compose config --quiet
+      - name: Build API image
+        run: docker build --tag homesoc-api:test .

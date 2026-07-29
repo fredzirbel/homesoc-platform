@@ -7,11 +7,11 @@ Edit `/etc/rsyslog.d/60-homesoc.conf`:
 
 ```conf
 # Forward auth and daemon logs to HomeSOC receiver
-auth,authpriv.*  @HOMESOC_IP:514
-daemon.*         @HOMESOC_IP:514
+auth,authpriv.*  @HOMESOC_IP:5140
+daemon.*         @HOMESOC_IP:5140
 ```
 
-Use `@@HOMESOC_IP:514` for TCP instead of UDP if preferred.
+Use `@@HOMESOC_IP:5140` for TCP instead of UDP if preferred.
 
 ## 2. Restart rsyslog
 ```bash
@@ -24,7 +24,7 @@ systemctl status rsyslog --no-pager
 logger -p authpriv.info "homesoc test from proxmox"
 ```
 
-Check HomeSOC API ingestion path or receiver logs for the test message.
+Check the `proxmox-*` Elasticsearch index or Logstash logs for the test message.
 
 ## Notes
 - Keep this in MVP scope: auth and daemon facilities are sufficient.

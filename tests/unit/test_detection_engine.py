@@ -31,3 +31,28 @@ def test_suppression_prevents_duplicate_alerts() -> None:
     second = engine.evaluate(event)
     assert len(first) == 1
     assert len(second) == 0
+
+
+def test_hs004_suppresses_across_different_source_ips() -> None:
+    engine = DetectionEngine(suppression_seconds=1)
+    first_event = NormalizedEvent(
+        source="opnsense",
+        host_name="opnsense",
+        source_ip="8.8.8.8",
+        message="filterlog ... match,block,in ...",
+        raw_event="filterlog ... match,block,in ... 8.8.8.8",
+    )
+    second_event = NormalizedEvent(
+        source="opnsense",
+        host_name="opnsense",
+        source_ip="1.1.1.1",
+        message="filterlog ... match,block,in ...",
+        raw_event="filterlog ... match,block,in ... 1.1.1.1",
+    )
+
+    first = engine.evaluate(first_event)
+    second = engine.evaluate(second_event)
+
+    assert len(first) == 1
+    assert first[0].rule_id == "HS-004"
+    assert len(second) == 0

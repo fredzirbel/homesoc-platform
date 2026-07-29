@@ -1,6 +1,6 @@
 # Proxmox LXC Deployment (Recommended)
 
-Date baseline: March 3, 2026
+Date baseline: July 28, 2026
 
 This deploys HomeSOC inside a dedicated Ubuntu LXC on your Proxmox host.
 
@@ -54,24 +54,35 @@ cp .env.example .env
 ```
 
 Set `.env` values:
-- `OPENSEARCH_URL=http://opensearch:9200`
+- `ELASTICSEARCH_URL=http://elasticsearch:9200`
+- `ELASTICSEARCH_USERNAME=elastic`
+- `ELASTICSEARCH_PASSWORD=<same value as ELASTIC_PASSWORD>`
+- `ELASTIC_PASSWORD=<strong elastic superuser password>`
+- `KIBANA_SYSTEM_PASSWORD=<strong Kibana service password>`
 - `DISCORD_WEBHOOK_URL=<your webhook>`
 - `DRY_RUN=true`
 
 ## 4. Launch stack
 ```bash
 cd /opt/homesoc-platform
+docker compose up -d elasticsearch
+
+# After Elasticsearch is healthy, set the kibana_system password to the
+# KIBANA_SYSTEM_PASSWORD value from .env.
+docker exec -it homesoc-elasticsearch \
+  bin/elasticsearch-reset-password -u kibana_system -i
+
 docker compose up -d
 docker compose ps
 ```
 
 Endpoints:
-- API: `http://<LXC_IP>:8080/health`
+- API: `http://<LXC_IP>:8000/health`
 - Dashboards: `http://<LXC_IP>:5601`
 
 ## 5. Configure log forwarding
-1. OPNsense -> remote syslog target to `<LXC_IP>:514` (forwarder) or API adapter path.
-2. Proxmox node -> rsyslog forward to `<LXC_IP>`.
+1. OPNsense -> Logstash syslog target at `<LXC_IP>:5140`.
+2. Proxmox node -> rsyslog forward to `<LXC_IP>:5140`.
 3. Docker CT 103 -> ship container logs to HomeSOC API `/ingest/syslog`.
 
 See:
@@ -109,12 +120,12 @@ systemctl status homesoc-compose.service --no-pager
 
 ## 7. Verification
 ```bash
-curl -s http://localhost:8080/health
+curl -s http://localhost:8000/health
 ```
 
 Replay sample data:
 ```bash
-curl -s -X POST http://localhost:8080/replay \
+curl -s -X POST http://localhost:8000/replay \
   -H "Content-Type: application/json" \
   --data @samples/sanitized-logs/sample-syslog.json
 ```

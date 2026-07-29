@@ -16,28 +16,27 @@ class ElasticsearchConnector:
         )
 
     def ensure_indices(self) -> None:
-        events_template = {
-            "index_patterns": ["homesoc-events-*"],
-            "template": {"mappings": {"dynamic": True}},
-            "priority": 1,
-        }
-        alerts_template = {
-            "index_patterns": ["homesoc-alerts-*"],
-            "template": {"mappings": {"dynamic": True}},
-            "priority": 1,
-        }
-        self.client.indices.put_index_template(name="homesoc-events-template", **events_template)
-        self.client.indices.put_index_template(name="homesoc-alerts-template", **alerts_template)
+        for category in ("events", "alerts"):
+            self.client.indices.put_index_template(
+                name=f"homesoc-{category}-template",
+                index_patterns=[f"homesoc-{category}-*"],
+                template={"mappings": {"dynamic": True}},
+                priority=1,
+            )
 
     def ping(self) -> bool:
         return bool(self.client.ping())
 
-    def index_event(self, document: dict[str, Any]) -> str:
-        index_name = f"homesoc-events-{datetime.now(UTC):%Y.%m.%d}"
-        result = self.client.index(index=index_name, document=document, refresh=True)
+    def close(self) -> None:
+        self.client.close()
+
+    def _index_document(self, prefix: str, document: dict[str, Any]) -> str:
+        index_name = f"{prefix}-{datetime.now(UTC):%Y.%m.%d}"
+        result = self.client.index(index=index_name, document=document)
         return str(result.get("_id"))
 
+    def index_event(self, document: dict[str, Any]) -> str:
+        return self._index_document("homesoc-events", document)
+
     def index_alert(self, document: dict[str, Any]) -> str:
-        index_name = f"homesoc-alerts-{datetime.now(UTC):%Y.%m.%d}"
-        result = self.client.index(index=index_name, document=document, refresh=True)
-        return str(result.get("_id"))
+        return self._index_document("homesoc-alerts", document)

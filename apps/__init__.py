@@ -1,0 +1,1 @@
+"""HomeSOC application entry points."""

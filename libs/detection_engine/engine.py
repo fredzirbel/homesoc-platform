@@ -18,6 +18,7 @@ class DetectionEngine:
 
     def evaluate(self, event: NormalizedEvent, dry_run: bool = True) -> list[Alert]:
         now = datetime.now(UTC)
+        self._prune_stale(now)
         alerts: list[Alert] = []
         for rule in self.rules:
             if not rule.matches(event):
@@ -46,6 +47,19 @@ class DetectionEngine:
             )
         return alerts
 
+    def _prune_stale(self, now: datetime) -> None:
+        max_ttl = max(
+            max(self._rule_suppression_overrides.values(), default=0),
+            self.suppression_seconds,
+        )
+        stale = [
+            key
+            for key, timestamp in self._recent_alerts.items()
+            if (now - timestamp).total_seconds() > max_ttl
+        ]
+        for key in stale:
+            del self._recent_alerts[key]
+
     def _is_suppressed(self, key: str, now: datetime, suppression_seconds: int) -> bool:
         previous = self._recent_alerts.get(key)
         if previous is None:
@@ -60,5 +74,5 @@ class DetectionEngine:
 
     @staticmethod
     def _make_alert_id(rule_id: str, raw_event: str, now: datetime) -> str:
-        digest = sha1(f"{rule_id}:{raw_event}:{now.isoformat()}".encode("utf-8")).hexdigest()[:12]
+        digest = sha1(f"{rule_id}:{raw_event}:{now.isoformat()}".encode()).hexdigest()[:12]
         return f"{rule_id}-{digest}"
