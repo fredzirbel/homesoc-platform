@@ -1,0 +1,14 @@
+[
+  {
+    "source": "opnsense",
+    "raw_event": "<13>Mar  3 11:20:00 opnsense sshd[123]: Failed login from 10.0.0.9 to 172.16.1.2"
+  },
+  {
+    "source": "proxmox",
+    "raw_event": "<11>Mar  3 11:21:00 pve01 pvedaemon[556]: authentication failure; rhost=10.0.0.50 user=root@pam"
+  },
+  {
+    "source": "docker",
+    "raw_event": "<14>Mar  3 11:22:00 dockhost dockerd[300]: container started with --privileged for service=test"
+  }
+]

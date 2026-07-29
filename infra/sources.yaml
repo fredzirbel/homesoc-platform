@@ -1,0 +1,35 @@
+sources:
+  - id: opnsense-vm100
+    enabled: true
+    service: opnsense
+    ingest_type: syslog
+    priority: 1
+    notes: "Firewall/auth logs from VM 100"
+
+  - id: proxmox-pve
+    enabled: true
+    service: proxmox
+    ingest_type: syslog
+    priority: 2
+    notes: "pvedaemon/pveproxy/sshd auth and daemon logs"
+
+  - id: docker-ct103
+    enabled: true
+    service: docker
+    ingest_type: container
+    priority: 3
+    notes: "ARR/monitoring workload runtime logs"
+
+  - id: unifi-ct101
+    enabled: false
+    service: unifi
+    ingest_type: syslog
+    priority: 4
+    notes: "Phase 2 source"
+
+  - id: adguard-ct102
+    enabled: false
+    service: adguard
+    ingest_type: syslog
+    priority: 4
+    notes: "Phase 2 source"
