@@ -61,7 +61,7 @@ def consume(db: sqlite3.Connection, client: Elasticsearch, uid: str, hit: Docume
     now = time.time()
     with db:
         for a in DetectionEngine().evaluate(event, dry_run=True) if event else []:
-            key = f"{a.rule_id}:{event.host_name}"
+            key = f"{a.rule_id}:{a.host_name}"
             if db.execute("SELECT 1 FROM suppression WHERE key=? AND until>?", (key, now)).fetchone():
                 suppressed += 1
                 continue
