@@ -14,104 +14,72 @@
 
 ---
 
-HomeSOC is an ELK-native security telemetry and detection platform for a live homelab.
-Logstash receives raw OPNsense and Proxmox telemetry for Elasticsearch and Kibana, while
-the FastAPI ingestion path normalizes events, evaluates ATT&CK-mapped detections, stores
-alerts in Elasticsearch, and publishes analyst-ready Discord notifications.
+HomeSOC collects Proxmox syslog and Suricata EVE alerts through Logstash.
+The API runs a persistent observer for new Proxmox records. Analysts can preview
+detections without writing events or sending notifications.
 
-The complete stack runs in a dedicated Proxmox LXC using Elasticsearch, Logstash,
-Kibana, and the HomeSOC API.
+## Detection coverage
 
-## What It Does
+| Rule | Signal | Where it runs |
+| --- | --- | --- |
+| HS-001 | Firewall login failure | Preview |
+| HS-002 | Proxmox root authentication failure | Observer and preview |
+| HS-003 | Privileged container indicator | Preview |
+| HS-004 | Inbound firewall block | Preview |
+| HS-005 | Windows Security event 4625 | Offline training |
+| HS-006 | SSH password failure | Observer, preview and offline training |
 
-- Receives OPNsense and Proxmox syslog/EVE JSON through Logstash on port `5140`
-- Stores collector telemetry in daily Elasticsearch indices (`proxmox-*`, `suricata-*`)
-- Normalizes API-ingested events into ECS-like fields with private-IP masking
-- Stores normalized events and alerts in `homesoc-events-*` and `homesoc-alerts-*`
-- Runs ATT&CK-mapped detection rules with suppression logic (`HS-001` to `HS-004`)
-- Sends formatted Discord alerts for API-ingested detections
-- Keeps response mode in `dry-run` for safe tuning
+The observer recognizes both the bundled Logstash syslog fields and parsed
+host_name/program/message records. It checks the configured host every 15 seconds,
+stores source references in Elasticsearch, and persists checkpoints in SQLite.
+Suppression groups live matches by rule and host for 300 seconds by default.
 
-## Detection Set
+**Migration:** Both POST endpoints now require a bearer token and return previews
+only. indexed_event_id is null. The worker always marks local matches as dry runs.
+Discord delivery is disconnected. Existing callers that rely on persisted replay
+events or webhook delivery must adjust before upgrading.
 
-- `HS-001` Repeated Failed Firewall Login (`T1110`)
-- `HS-002` Proxmox Root Authentication Failure (`T1078`)
-- `HS-003` Privileged Container Execution (`T1611`)
-- `HS-004` OPNsense Inbound Blocked Traffic (`T1595`), tuned suppression window
+## Quick start
 
-## Architecture
-
-```text
-OPNsense / Proxmox ──syslog:5140──> Logstash ──> Elasticsearch ──> Kibana
-
-HTTP clients / replay ──:8000──> FastAPI ──> normalize + detect
-                                      ├──> Elasticsearch events and alerts
-                                      └──> Discord notifications
-```
-
-1. `apps/api` — FastAPI ingestion and replay API
-2. `libs/common` — configuration, models, normalization, and redaction
-3. `libs/detection_engine` — rule matching and suppression controls
-4. `libs/connectors` — Elasticsearch and Discord integrations
-5. `logstash/pipeline` — raw syslog/EVE JSON collection and routing
-6. `docker-compose.yml` — Elasticsearch, Logstash, Kibana, and API runtime
-7. `docs/runbooks` — source onboarding and Proxmox deployment workflows
-
-## Quick Start
-
-Preferred runtime: a dedicated Proxmox LXC. Requires Docker + Compose.
+Use a private Linux host with Docker Compose. Choose three distinct passwords in
+.env and a random PREVIEW_TOKEN. A blank token disables both preview routes.
+Set PROXMOX_HOST to your parsed hostname. Keep secrets outside source control.
 
 ```bash
 cp .env.example .env
-# edit .env: set ELASTIC_PASSWORD, KIBANA_SYSTEM_PASSWORD, ELASTICSEARCH_PASSWORD
-# (keep ELASTICSEARCH_PASSWORD == ELASTIC_PASSWORD), and DISCORD_WEBHOOK_URL
-
+# Fill in .env before continuing
 docker compose up -d elasticsearch
-# wait for ES to be healthy, then set the kibana_system password to match .env:
-docker exec -it homesoc-elasticsearch \
-  bin/elasticsearch-reset-password -u kibana_system -i
-
-docker compose up -d
-docker compose ps
-curl -s http://localhost:8000/health
+# For a new cluster set kibana_system to match KIBANA_SYSTEM_PASSWORD
+docker exec -it homesoc-elasticsearch bin/elasticsearch-reset-password -u kibana_system -i
+docker compose up -d kibana logstash
 ```
 
-Endpoints:
-
-- API health: `http://<homesoc-ip>:8000/health`
-- API docs (OpenAPI): `http://<homesoc-ip>:8000/docs`
-- Kibana: `http://<homesoc-ip>:5601` (example: `http://192.168.1.196:5601`)
-
-Ingest a single event:
+Complete [observer setup](docs/runbooks/observer.md) before starting the API.
+Provision the two output indices and dedicated runtime account. Forward Proxmox
+logs to port 5140. The first poll skips existing history.
 
 ```bash
-curl -s -X POST http://localhost:8000/ingest/syslog \
-  -H "Content-Type: application/json" \
-  --data '{"source":"opnsense","raw_event":"<13>Mar 3 11:20:00 opnsense sshd[123]: Failed login from 10.0.0.9 to 172.16.1.2"}'
-```
-
-Replay a batch of sanitized samples:
-
-```bash
-curl -s -X POST http://localhost:8000/replay \
+docker compose up -d --build homesoc-api
+curl -fsS http://localhost:8000/health
+# Export PREVIEW_TOKEN in this shell for the following example
+curl -fsS http://localhost:8000/replay \
+  -H "Authorization: Bearer $PREVIEW_TOKEN" \
   -H "Content-Type: application/json" \
   --data @samples/sanitized-logs/sample-syslog.json
 ```
 
-## Configuration
+## Offline practice
 
-All runtime config is environment-driven (see `.env.example`):
+With the Python dependencies available, pipe synthetic JSON lines into the
+training command. It prints the line number and matching rule IDs. The first
+example should match HS-005 and the second should return an empty list.
 
-| Variable | Purpose |
-|----------|---------|
-| `ELASTICSEARCH_URL` | ES endpoint the API connects to (`http://elasticsearch:9200` in compose) |
-| `ELASTICSEARCH_USERNAME` / `ELASTICSEARCH_PASSWORD` | API auth to ES (`elastic` user) |
-| `ELASTICSEARCH_VERIFY_CERTS` | TLS verification toggle (TLS typically terminated upstream) |
-| `ELASTIC_PASSWORD` | Bootstraps the `elastic` superuser on first ES start |
-| `KIBANA_SYSTEM_PASSWORD` | Password for the `kibana_system` user |
-| `DISCORD_WEBHOOK_URL` | Alert destination |
-| `DRY_RUN` | When `true`, detections are evaluated but no response actions taken |
-| `SUPPRESSION_SECONDS` | Default alert suppression window |
+```bash
+python -m apps.worker.training <<'EVENTS'
+{"source":"windows","program":"Microsoft-Windows-Security-Auditing","event_id":4625}
+{"source":"windows","program":"Microsoft-Windows-Security-Auditing","event_id":4624}
+EVENTS
+```
 
 ## Testing
 
@@ -130,7 +98,7 @@ builds the API container on every pull request and every push to `main`.
 - Private RFC1918 IPs are masked as `x.x.x.x` during normalization
 - `.env` is excluded from Git and the Docker build context
 - The API container runs as a non-root user
-- `DRY_RUN=true` by default for all response recommendations
+- Preview requests and offline training do not write to Elasticsearch
 
 ## Documentation
 

@@ -70,8 +70,19 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: homesoc-api
-    env_file:
-      - .env
+    environment:
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
+      ELASTICSEARCH_USERNAME: ${ELASTICSEARCH_USERNAME:-homesoc_runtime}
+      ELASTICSEARCH_PASSWORD: ${ELASTICSEARCH_PASSWORD:?set ELASTICSEARCH_PASSWORD in .env}
+      ELASTICSEARCH_VERIFY_CERTS: ${ELASTICSEARCH_VERIFY_CERTS:-true}
+      PREVIEW_TOKEN: ${PREVIEW_TOKEN:-}
+      PROXMOX_HOST: ${PROXMOX_HOST:-pve}
+      SUPPRESSION_SECONDS: ${SUPPRESSION_SECONDS:-300}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - observer_state:/state
     ports:
       - "8000:8000"
     depends_on:
@@ -86,3 +97,4 @@ services:
 
 volumes:
   esdata:
+  observer_state:

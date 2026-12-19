@@ -53,37 +53,14 @@ cd /opt/homesoc-platform
 cp .env.example .env
 ```
 
-Set `.env` values:
-- `ELASTICSEARCH_URL=http://elasticsearch:9200`
-- `ELASTICSEARCH_USERNAME=elastic`
-- `ELASTICSEARCH_PASSWORD=<same value as ELASTIC_PASSWORD>`
-- `ELASTIC_PASSWORD=<strong elastic superuser password>`
-- `KIBANA_SYSTEM_PASSWORD=<strong Kibana service password>`
-- `DISCORD_WEBHOOK_URL=<your webhook>`
-- `DRY_RUN=true`
-
-## 4. Launch stack
-```bash
-cd /opt/homesoc-platform
-docker compose up -d elasticsearch
-
-# After Elasticsearch is healthy, set the kibana_system password to the
-# KIBANA_SYSTEM_PASSWORD value from .env.
-docker exec -it homesoc-elasticsearch \
-  bin/elasticsearch-reset-password -u kibana_system -i
-
-docker compose up -d
-docker compose ps
-```
-
-Endpoints:
-- API: `http://<LXC_IP>:8000/health`
-- Dashboards: `http://<LXC_IP>:5601`
+Follow the [quick start](../../README.md#quick-start) and
+[observer setup](observer.md). Use the dedicated runtime account. The
+Elasticsearch administrator password must stay out of the API environment.
 
 ## 5. Configure log forwarding
 1. OPNsense -> Logstash syslog target at `<LXC_IP>:5140`.
 2. Proxmox node -> rsyslog forward to `<LXC_IP>:5140`.
-3. Docker CT 103 -> ship container logs to HomeSOC API `/ingest/syslog`.
+3. Verify the configured hostname matches the parsed syslog host.
 
 See:
 - `opnsense-syslog-setup.md`
@@ -123,14 +100,4 @@ systemctl status homesoc-compose.service --no-pager
 curl -s http://localhost:8000/health
 ```
 
-Replay sample data:
-```bash
-curl -s -X POST http://localhost:8000/replay \
-  -H "Content-Type: application/json" \
-  --data @samples/sanitized-logs/sample-syslog.json
-```
-
-## Notes
-- Keep webhook out of git (`.env` is ignored).
-- Keep `DRY_RUN=true` for phase 1.
-- Rotate webhook if it was exposed outside private channels.
+See [authenticated replay](../../README.md#quick-start) for a preview-only test.

@@ -15,7 +15,7 @@ class DiscordNotifier:
         self._client = httpx.AsyncClient(timeout=10.0)
 
     async def send_alert(self, alert: Alert) -> bool:
-        if not self.webhook_url:
+        if alert.dry_run or not self.webhook_url:
             return False
 
         evidence = _truncate(alert.evidence.strip().replace("```", "'''"), 350)

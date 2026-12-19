@@ -9,7 +9,8 @@ class Settings(BaseSettings):
     elasticsearch_password: str = ""
     elasticsearch_verify_certs: bool = False
     discord_webhook_url: str = ""
-    dry_run: bool = True
+    preview_token: str = ""
+    proxmox_host: str = "pve"
     suppression_seconds: int = 300
     log_level: str = "INFO"
 

@@ -9,4 +9,4 @@
 7. Save and apply.
 
 Logstash accepts the raw syslog stream directly and writes parsed events to Elasticsearch.
-Use the FastAPI `/ingest/syslog` endpoint only for HTTP-based integrations.
+Use the FastAPI `/ingest/syslog` endpoint only for authenticated previews.
