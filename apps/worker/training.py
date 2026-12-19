@@ -2,6 +2,7 @@
 import json
 import sys
 from typing import Any
+
 from libs.common.models import NormalizedEvent
 from libs.detection_engine.engine import DetectionEngine
 

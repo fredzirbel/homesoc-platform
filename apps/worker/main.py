@@ -1,14 +1,17 @@
 """Single-process observer for append-only, single-shard Proxmox indices."""
 from __future__ import annotations
 
+import fcntl
 import logging
 import sqlite3
 import time
-import fcntl
+from datetime import UTC, datetime
 from threading import Event
 from typing import Any
-from datetime import UTC, datetime
-from elasticsearch import ConflictError, Elasticsearch
+
+from elastic_transport import TransportError
+from elasticsearch import ApiError, ConflictError, Elasticsearch
+
 from libs.common.config import Settings
 from libs.common.models import NormalizedEvent
 from libs.detection_engine.engine import DetectionEngine
@@ -16,6 +19,7 @@ from libs.detection_engine.engine import DetectionEngine
 Document = dict[str, Any]
 STATUS = "homesoc-worker-status-v1"
 ALERTS = "homesoc-alerts-observer-v1"
+logger = logging.getLogger(__name__)
 logging.getLogger("elastic_transport").setLevel(logging.ERROR)
 
 
@@ -154,8 +158,8 @@ class Worker:
                                 stop.wait(seconds)
                     finally:
                         db.close()
-            except Exception as exc:
+            except (ApiError, TransportError, OSError, sqlite3.Error, RuntimeError, ValueError) as exc:
                 self.error = type(exc).__name__
-                logging.warning("Observer retry in %ss (%s)", delay, self.error)
+                logger.warning("Observer retry in %ss (%s)", delay, self.error)
                 stop.wait(delay)
                 delay = min(delay * 2, 60)

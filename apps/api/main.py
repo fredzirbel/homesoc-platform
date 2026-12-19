@@ -1,15 +1,16 @@
-from collections.abc import AsyncIterator
-from typing import Any
 import secrets
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from threading import Event, Thread
+from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
+
+from apps.worker.main import Worker
 from libs.common.config import get_settings
 from libs.common.models import IngestRequest
 from libs.common.normalize import normalize_syslog
 from libs.detection_engine.engine import DetectionEngine
-from apps.worker.main import Worker
 
 settings = get_settings()
 worker = Worker(settings)

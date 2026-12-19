@@ -1,6 +1,7 @@
 import asyncio
 import tempfile
 from unittest.mock import Mock
+
 from apps.worker.main import connect, consume, parse
 from apps.worker.training import preview
 from libs.connectors.discord import DiscordNotifier
@@ -18,17 +19,25 @@ def test_observer() -> None:
         ("docker","docker","run --privileged lab",0,["HS-003"]),
         ("proxmox","pvedaemon","authentication failure; user=root@pam2",0,[]),
     ]:
-        assert preview(dict(source=source,program=program,message=message,event_id=eid)) == expected
-    doc = dict(host_name="pve",log_type="proxmox",program="pvedaemon",
-               message="authentication failure; rhost=192.0.2.2 user=root@pam msg=denied")
-    portable = parse(dict(syslog_host="pve", syslog_program="pvedaemon",
-                      syslog_message=doc["message"]))
+        row = {"source": source, "program": program, "message": message, "event_id": eid}
+        assert preview(row) == expected
+    doc = {
+        "host_name": "pve",
+        "log_type": "proxmox",
+        "program": "pvedaemon",
+        "message": "authentication failure; rhost=192.0.2.2 user=root@pam msg=denied",
+    }
+    portable = parse({
+        "syslog_host": "pve",
+        "syslog_program": "pvedaemon",
+        "syslog_message": doc["message"],
+    })
     assert portable and portable.message == doc["message"]
     assert parse(dict(doc, host_name="other")) is None
     alert, = DetectionEngine().evaluate(parse(doc))
     assert alert.rule_id == "HS-002"
     assert not asyncio.run(DiscordNotifier("https://invalid.invalid").send_alert(alert))
-    hit = dict(_index="synthetic",_id="test",_seq_no=9,_source=doc)
+    hit = {"_index": "synthetic", "_id": "test", "_seq_no": 9, "_source": doc}
     client = Mock()
     with tempfile.TemporaryDirectory() as tmp:
         db = connect(tmp+"/state")
@@ -55,7 +64,9 @@ def test_observer() -> None:
 
 def test_preview_routes() -> None:
     from unittest.mock import patch
+
     from fastapi.testclient import TestClient
+
     from apps.api.main import app, settings
 
     # No lifespan context here. The live polling thread must remain stopped.
@@ -77,6 +88,7 @@ def test_preview_routes() -> None:
 
 def test_enrollment_restart_and_rollover() -> None:
     from threading import Event
+
     from apps.worker.main import Worker
     from libs.common.config import Settings
 
@@ -85,8 +97,15 @@ def test_enrollment_restart_and_rollover() -> None:
     worker = Worker(Settings(proxmox_host="demo"))
     shard = {"settings": {"index": {"uuid": "one", "number_of_shards": "1"}}}
     client.indices.get_settings.return_value = {"proxmox-a": shard}
-    hit = dict(_seq_no=6, _source=dict(host_name="demo", program="cron",
-                                        log_type="proxmox", message="scheduled task"))
+    hit = {
+        "_seq_no": 6,
+        "_source": {
+            "host_name": "demo",
+            "program": "cron",
+            "log_type": "proxmox",
+            "message": "scheduled task",
+        },
+    }
 
     def page(*items):
         return {"timed_out": False, "_shards": {"failed": 0}, "hits": {"hits": list(items)}}
@@ -106,3 +125,19 @@ def test_enrollment_restart_and_rollover() -> None:
         assert client.search.call_args.kwargs["query"]["range"]["_seq_no"]["gt"] == -1
         assert worker.health()["processed"] == 2
         db.close()
+
+
+def test_worker_retries_storage_errors() -> None:
+    from unittest.mock import patch
+
+    from apps.worker.main import Worker
+    from libs.common.config import Settings
+
+    worker = Worker(Settings())
+    stop = Mock()
+    stop.is_set.side_effect = [False, False, True]
+    with patch("apps.worker.main.open", side_effect=PermissionError):
+        worker.run(stop)
+    assert [call.args[0] for call in stop.wait.call_args_list] == [2, 4]
+    assert worker.health()["worker"] == "PermissionError"
+    assert not worker.health()["ok"]
