@@ -1,6 +1,6 @@
 <div align="center">
 
-# HomeSOC Platform
+# HomeSOC
 
 **Live homelab telemetry pipeline for detection engineering and SOC automation practice.**
 
